@@ -1,0 +1,6 @@
+{
+  "name": "أركيد بلس — بوابة ألعاب المتصفح",
+  "description": "بوابة ألعاب HTML5 مجانية وسريعة باللغة العربية: ألعاب أكشن، سيارات، ألغاز، رياضة ومغامرات مباشرة في المتصفح.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>صقر المجرة</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body { background: #060913; color: #f8fafc; font-family: 'Cairo', sans-serif; overflow: hidden; height: 100vh; width: 100vw; }
+    canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+    .hud {
+      position: fixed; top: 14px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; pointer-events: none; z-index: 10;
+    }
+    .hud-box {
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.1);
+      padding: 6px 14px; border-radius: 10px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
+    }
+    .hud-box span { color: #ff6b2c; margin-right: 6px; }
+    .overlay {
+      position: fixed; inset: 0; background: rgba(6, 9, 19, 0.86);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; z-index: 20; text-align: center; padding: 24px;
+    }
+    .overlay.hidden { display: none; }
+    h1 { font-size: 28px; font-weight: 800; }
+    p { font-size: 14px; color: #94a3b8; max-width: 380px; line-height: 1.6; }
+    .btn {
+      background: #ff6b2c; color: #fff; border: none; padding: 11px 28px;
+      border-radius: 10px; font-family: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
+    }
+    .btn:hover { background: #ff7e47; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="hud-box">النقاط: <span id="score">0</span></div>
+    <div class="hud-box">الدرع: <span id="hp">3</span></div>
+  </div>
+  <canvas id="game"></canvas>
+  <div class="overlay" id="overlay">
+    <h1 id="ov-title">صقر المجرة</h1>
+    <p id="ov-desc">حرّك المركبة بالماوس أو اللمس أو الأسهم لتدمير النيازك والمركبات المعادية. الإطلاق تلقائي!</p>
+    <button class="btn" id="start-btn">انطلق الآن</button>
+  </div>
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const hpEl = document.getElementById('hp');
+    const overlay = document.getElementById('overlay');
+    const ovTitle = document.getElementById('ov-title');
+    const ovDesc = document.getElementById('ov-desc');
+    const startBtn = document.getElementById('start-btn');
+
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let stars = Array.from({ length: 70 }, () => ({ x: Math.random()*W, y: Math.random()*H, s: Math.random()*2 + 0.5 }));
+    let state = 'MENU', score = 0, hp = 3, tick = 0;
+    let ship = { x: W/2, y: H - 80, targetX: W/2 };
+    let bullets = [], enemies = [], sparks = [];
+    let keys = {};
+
+    function tone(f, d = 0.06) {
+      try {
+        const ac = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.frequency.value = f; g.gain.setValueAtTime(0.05, ac.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + d);
+        o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+      } catch {}
+    }
+
+    function start() {
+      score = 0; hp = 3; tick = 0;
+      bullets = []; enemies = []; sparks = [];
+      ship.x = W / 2; ship.targetX = W / 2;
+      state = 'PLAYING';
+      overlay.classList.add('hidden');
+      scoreEl.textContent = '0'; hpEl.textContent = '3';
+      tone(520, 0.1);
+    }
+    startBtn.addEventListener('click', start);
+
+    canvas.addEventListener('pointermove', (e) => { if (state === 'PLAYING') ship.targetX = e.clientX; });
+    canvas.addEventListener('pointerdown', (e) => { if (state === 'PLAYING') ship.targetX = e.clientX; });
+    window.addEventListener('keydown', (e) => { keys[e.key] = true; });
+    window.addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+    function update() {
+      for (const s of stars) { s.y += s.s * 1.4; if (s.y > H) { s.y = 0; s.x = Math.random()*W; } }
+      if (state !== 'PLAYING') return;
+
+      tick++;
+      if (keys['ArrowLeft'] || keys['a']) ship.targetX -= 9;
+      if (keys['ArrowRight'] || keys['d']) ship.targetX += 9;
+      ship.targetX = Math.max(28, Math.min(W - 28, ship.targetX));
+      ship.x += (ship.targetX - ship.x) * 0.22;
+      ship.y = H - 76;
+
+      if (tick % 11 === 0) {
+        bullets.push({ x: ship.x - 10, y: ship.y - 20 });
+        bullets.push({ x: ship.x + 10, y: ship.y - 20 });
+      }
+
+      const spawnRate = Math.max(18, 44 - Math.floor(score / 200));
+      if (tick % spawnRate === 0) {
+        const r = 16 + Math.random() * 14;
+        enemies.push({ x: 30 + Math.random()*(W - 60), y: -30, r, spd: 2.2 + Math.random()*2.3 + score*0.001, hp: r > 24 ? 2 : 1 });
+      }
+
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        bullets[i].y -= 11;
+        if (bullets[i].y < -20) bullets.splice(i, 1);
+      }
+
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        e.y += e.spd;
+        if (Math.hypot(e.x - ship.x, e.y - ship.y) < e.r + 18) {
+          enemies.splice(i, 1);
+          hp--; hpEl.textContent = hp;
+          tone(120, 0.2);
+          for (let k = 0; k < 14; k++) sparks.push({ x: ship.x, y: ship.y, vx: (Math.random()-0.5)*7, vy: (Math.random()-0.5)*7, life: 1 });
+          if (hp <= 0) {
+            state = 'OVER';
+            ovTitle.textContent = 'تحطمت المركبة!';
+            ovDesc.textContent = `دمرت أهدافاً بقيمة ${score} نقطة. هل أنت مستعد لمهمة جديدة؟`;
+            startBtn.textContent = 'أعد المحاولة';
+            overlay.classList.remove('hidden');
+            return;
+          }
+          continue;
+        }
+        for (let j = bullets.length - 1; j >= 0; j--) {
+          if (Math.hypot(e.x - bullets[j].x, e.y - bullets[j].y) < e.r + 6) {
+            bullets.splice(j, 1);
+            e.hp--;
+            if (e.hp <= 0) {
+              score += 25; scoreEl.textContent = score;
+              tone(340, 0.05);
+              for (let k = 0; k < 10; k++) sparks.push({ x: e.x, y: e.y, vx: (Math.random()-0.5)*5, vy: (Math.random()-0.5)*5, life: 1 });
+              enemies.splice(i, 1);
+            }
+            break;
+          }
+        }
+        if (e && e.y > H + 40) enemies.splice(i, 1);
+      }
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const p = sparks[i];
+        p.x += p.vx; p.y += p.vy; p.life -= 0.05;
+        if (p.life <= 0) sparks.splice(i, 1);
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = '#060913';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
+      for (const s of stars) ctx.fillRect(s.x, s.y, s.s, s.s);
+
+      ctx.fillStyle = '#ff6b2c';
+      for (const b of bullets) { ctx.fillRect(b.x - 2, b.y, 4, 14); }
+
+      for (const e of enemies) {
+        ctx.fillStyle = e.hp > 1 ? '#38bdf8' : '#64748b';
+        ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 2; ctx.stroke();
+      }
+
+      for (const p of sparks) {
+        ctx.fillStyle = `rgba(255, 107, 44, ${p.life})`;
+        ctx.fillRect(p.x, p.y, 4, 4);
+      }
+
+      // Draw Player Ship
+      ctx.save();
+      ctx.translate(ship.x, ship.y);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(0, -24); ctx.lineTo(20, 18); ctx.lineTo(0, 10); ctx.lineTo(-20, 18);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ff6b2c';
+      ctx.beginPath(); ctx.arc(0, 2, 5, 0, Math.PI*2); ctx.fill();
+      ctx.restore();
+    }
+
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+    loop();
+  </script>
+</body>
+</html>

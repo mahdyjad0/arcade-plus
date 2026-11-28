@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ركلة القمة</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body { background: #08121f; color: #f8fafc; font-family: 'Cairo', sans-serif; overflow: hidden; height: 100vh; width: 100vw; }
+    canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
+    .hud {
+      position: fixed; top: 14px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; pointer-events: none; z-index: 10;
+    }
+    .hud-box {
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.1);
+      padding: 6px 14px; border-radius: 10px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
+    }
+    .hud-box span { color: #ff6b2c; margin-right: 6px; }
+    .msg {
+      position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(255,255,255,0.12);
+      padding: 8px 18px; border-radius: 10px; font-size: 14px; font-weight: 700; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="hud-box">الأهداف: <span id="goals">0</span></div>
+    <div class="hud-box">السلسلة: <span id="streak">0</span></div>
+  </div>
+  <canvas id="game"></canvas>
+  <div class="msg" id="msg">اضغط أو انقر داخل المرمى لتسديد الكرة وتجاوز الحارس!</div>
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const goalsEl = document.getElementById('goals');
+    const streakEl = document.getElementById('streak');
+    const msgEl = document.getElementById('msg');
+
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let goals = 0, streak = 0;
+    let phase = 'AIM'; // AIM | FLY | RESULT
+    let ball = { x: W/2, y: H - 70, r: 16, tx: W/2, ty: H/2, scale: 1 };
+    let keeper = { x: W/2, targetX: W/2, dir: 1 };
+    let resultTimer = 0;
+
+    function goalRect() {
+      const gw = Math.min(440, W * 0.78);
+      const gh = Math.min(180, H * 0.34);
+      return { x: (W - gw)/2, y: H * 0.22, w: gw, h: gh };
+    }
+
+    function shoot(clientX, clientY) {
+      if (phase !== 'AIM') return;
+      const g = goalRect();
+      ball.x = W / 2;
+      ball.y = H - 72;
+      ball.scale = 1;
+      ball.tx = Math.max(g.x + 12, Math.min(g.x + g.w - 12, clientX));
+      ball.ty = Math.max(g.y + 12, Math.min(g.y + g.h - 12, clientY));
+      keeper.targetX = g.x + 40 + Math.random() * (g.w - 80);
+      phase = 'FLY';
+      msgEl.textContent = 'تسديدة قوية...';
+    }
+
+    canvas.addEventListener('pointerdown', (e) => shoot(e.clientX, e.clientY));
+
+    function update() {
+      const g = goalRect();
+      if (phase === 'AIM') {
+        keeper.x += keeper.dir * 2.2;
+        if (keeper.x > g.x + g.w - 40) keeper.dir = -1;
+        if (keeper.x < g.x + 40) keeper.dir = 1;
+        ball.x = W / 2; ball.y = H - 72; ball.scale = 1;
+      } else if (phase === 'FLY') {
+        ball.x += (ball.tx - ball.x) * 0.16;
+        ball.y += (ball.ty - ball.y) * 0.16;
+        ball.scale = Math.max(0.58, ball.scale - 0.02);
+        keeper.x += (keeper.targetX - keeper.x) * 0.14;
+        if (Math.hypot(ball.tx - ball.x, ball.ty - ball.y) < 6) {
+          const saved = Math.abs(ball.x - keeper.x) < 42 && Math.abs(ball.y - (g.y + g.h * 0.62)) < 56;
+          if (saved) {
+            streak = 0;
+            msgEl.textContent = 'تصدّى لها الحارس! حاول مجدداً.';
+            msgEl.style.color = '#f87171';
+          } else {
+            goals++; streak++;
+            msgEl.textContent = 'هدف رائع في الشباك!';
+            msgEl.style.color = '#ff6b2c';
+          }
+          goalsEl.textContent = goals;
+          streakEl.textContent = streak;
+          phase = 'RESULT';
+          resultTimer = 46;
+        }
+      } else if (phase === 'RESULT') {
+        resultTimer--;
+        if (resultTimer <= 0) {
+          phase = 'AIM';
+          msgEl.textContent = 'اضغط أو انقر داخل المرمى لتسديد الكرة وتجاوز الحارس!';
+          msgEl.style.color = '#f8fafc';
+        }
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = '#08121f';
+      ctx.fillRect(0, 0, W, H);
+      const g = goalRect();
+
+      // Pitch turf
+      ctx.fillStyle = '#0d3b26';
+      ctx.fillRect(0, g.y + g.h, W, H - (g.y + g.h));
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(W*0.1, g.y + g.h, W*0.8, H*0.42);
+
+      // Goal Net
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+      ctx.fillRect(g.x, g.y, g.w, g.h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1;
+      for (let x = g.x; x <= g.x + g.w; x += 22) {
+        ctx.beginPath(); ctx.moveTo(x, g.y); ctx.lineTo(x, g.y + g.h); ctx.stroke();
+      }
+      for (let y = g.y; y <= g.y + g.h; y += 22) {
+        ctx.beginPath(); ctx.moveTo(g.x, y); ctx.lineTo(g.x + g.w, y); ctx.stroke();
+      }
+      ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 6;
+      ctx.strokeRect(g.x, g.y, g.w, g.h);
+
+      // Keeper
+      const ky = g.y + g.h * 0.65;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.roundRect(keeper.x - 24, ky - 36, 48, 72, 12);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath(); ctx.arc(keeper.x, ky - 46, 12, 0, Math.PI*2); ctx.fill();
+
+      // Ball
+      ctx.save();
+      ctx.translate(ball.x, ball.y);
+      ctx.scale(ball.scale, ball.scale);
+      ctx.shadowColor = '#ff6b2c'; ctx.shadowBlur = 14;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(0, 0, ball.r, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#ff6b2c';
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI*2); ctx.fill();
+      ctx.restore();
+    }
+
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+    loop();
+  </script>
+</body>
+</html>

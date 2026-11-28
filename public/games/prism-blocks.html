@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مكعبات المنشور</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background: #0b101d; color: #f8fafc; font-family: 'Cairo', sans-serif;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-height: 100vh; padding: 14px; gap: 16px;
+    }
+    .topbar {
+      width: 100%; max-width: 380px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .stat { background: #131a2a; border: 1px solid rgba(255,255,255,0.08); padding: 6px 14px; border-radius: 10px; font-size: 14px; font-weight: 700; }
+    .stat span { color: #ff6b2c; margin-right: 4px; font-variant-numeric: tabular-nums; }
+    .restart-btn {
+      background: #1e293b; color: #f8fafc; border: 1px solid rgba(255,255,255,0.12);
+      padding: 6px 14px; border-radius: 10px; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .restart-btn:hover { background: #334155; }
+    .board {
+      display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px;
+      background: #131a2a; padding: 10px; border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.08); width: min(360px, 92vw); aspect-ratio: 1;
+    }
+    .cell {
+      background: #1b2438; border-radius: 6px; cursor: pointer; transition: transform .1s, background .15s;
+    }
+    .cell.filled { background: #ff6b2c; box-shadow: inset 0 2px 4px rgba(255,255,255,0.3); }
+    .cell.preview { background: rgba(56, 189, 248, 0.45); }
+    .cell.invalid { background: rgba(239, 68, 68, 0.35); }
+    .tray {
+      display: flex; gap: 14px; align-items: center; justify-content: center; min-height: 92px;
+    }
+    .piece-card {
+      background: #131a2a; border: 2px solid rgba(255,255,255,0.08); border-radius: 12px;
+      padding: 10px; cursor: pointer; transition: border-color .15s, transform .15s;
+    }
+    .piece-card.selected { border-color: #ff6b2c; transform: translateY(-3px); }
+    .piece-grid { display: grid; gap: 3px; }
+    .p-cell { width: 14px; height: 14px; border-radius: 3px; }
+    .p-cell.on { background: #38bdf8; }
+    .p-cell.selected-on { background: #ff6b2c; }
+    .hint { font-size: 13px; color: #94a3b8; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="stat">النقاط: <span id="score">0</span></div>
+    <button class="restart-btn" id="reset-btn">لعبة جديدة</button>
+  </div>
+  <div class="board" id="board"></div>
+  <div class="tray" id="tray"></div>
+  <div class="hint" id="hint">اختر قطعة من الأسفل ثم اضغط على اللوحة لوضعها وإكمال صف أو عمود.</div>
+
+  <script>
+    const SIZE = 8;
+    const SHAPES = [
+      [[1]], [[1,1]], [[1],[1]], [[1,1,1]], [[1],[1],[1]],
+      [[1,1],[1,1]], [[1,1,1],[0,1,0]], [[1,0],[1,1]], [[1,1],[1,0]], [[1,1,1,1]]
+    ];
+    let grid = Array.from({length: SIZE}, () => Array(SIZE).fill(0));
+    let tray = [];
+    let selectedIdx = 0;
+    let score = 0;
+
+    const boardEl = document.getElementById('board');
+    const trayEl = document.getElementById('tray');
+    const scoreEl = document.getElementById('score');
+    const hintEl = document.getElementById('hint');
+
+    function refillTray() {
+      tray = [0,1,2].map(() => SHAPES[Math.floor(Math.random() * SHAPES.length)]);
+      selectedIdx = 0;
+    }
+
+    function canPlace(shape, r, c) {
+      for (let dr = 0; dr < shape.length; dr++) {
+        for (let dc = 0; dc < shape[0].length; dc++) {
+          if (shape[dr][dc]) {
+            const nr = r + dr, nc = c + dc;
+            if (nr >= SIZE || nc >= SIZE || grid[nr][nc]) return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    function hasAnyMove() {
+      for (const shape of tray) {
+        if (!shape) continue;
+        for (let r = 0; r < SIZE; r++) {
+          for (let c = 0; c < SIZE; c++) {
+            if (canPlace(shape, r, c)) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function clearLines() {
+      const fullRows = [], fullCols = [];
+      for (let r = 0; r < SIZE; r++) if (grid[r].every(v => v === 1)) fullRows.push(r);
+      for (let c = 0; c < SIZE; c++) if (grid.every(row => row[c] === 1)) fullCols.push(c);
+      for (const r of fullRows) grid[r].fill(0);
+      for (const c of fullCols) for (let r = 0; r < SIZE; r++) grid[r][c] = 0;
+      const cleared = fullRows.length + fullCols.length;
+      if (cleared > 0) score += cleared * 100;
+    }
+
+    function place(r, c) {
+      const shape = tray[selectedIdx];
+      if (!shape || !canPlace(shape, r, c)) return;
+      let cellsCount = 0;
+      for (let dr = 0; dr < shape.length; dr++) {
+        for (let dc = 0; dc < shape[0].length; dc++) {
+          if (shape[dr][dc]) { grid[r + dr][c + dc] = 1; cellsCount++; }
+        }
+      }
+      score += cellsCount * 10;
+      clearLines();
+      tray[selectedIdx] = null;
+      if (tray.every(p => p === null)) refillTray();
+      else selectedIdx = tray.findIndex(p => p !== null);
+
+      scoreEl.textContent = score;
+      if (!hasAnyMove()) {
+        hintEl.textContent = `انتهت الحركات المتاحة! نتيجتك النهائية: ${score} نقطة.`;
+        hintEl.style.color = '#ff6b2c';
+      } else {
+        hintEl.textContent = 'اختر قطعة من الأسفل ثم اضغط على اللوحة لوضعها وإكمال صف أو عمود.';
+        hintEl.style.color = '#94a3b8';
+      }
+      render();
+    }
+
+    function previewAt(r, c, enter) {
+      const cells = boardEl.querySelectorAll('.cell');
+      cells.forEach(el => el.classList.remove('preview', 'invalid'));
+      if (!enter) return;
+      const shape = tray[selectedIdx];
+      if (!shape) return;
+      const ok = canPlace(shape, r, c);
+      for (let dr = 0; dr < shape.length; dr++) {
+        for (let dc = 0; dc < shape[0].length; dc++) {
+          if (shape[dr][dc]) {
+            const nr = r + dr, nc = c + dc;
+            if (nr < SIZE && nc < SIZE) {
+              cells[nr * SIZE + nc].classList.add(ok ? 'preview' : 'invalid');
+            }
+          }
+        }
+      }
+    }
+
+    function render() {
+      boardEl.innerHTML = '';
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          const cell = document.createElement('div');
+          cell.className = 'cell' + (grid[r][c] ? ' filled' : '');
+          cell.addEventListener('mouseenter', () => previewAt(r, c, true));
+          cell.addEventListener('mouseleave', () => previewAt(r, c, false));
+          cell.addEventListener('click', () => place(r, c));
+          boardEl.appendChild(cell);
+        }
+      }
+
+      trayEl.innerHTML = '';
+      tray.forEach((shape, idx) => {
+        if (!shape) return;
+        const card = document.createElement('div');
+        card.className = 'piece-card' + (idx === selectedIdx ? ' selected' : '');
+        card.addEventListener('click', () => { selectedIdx = idx; render(); });
+        const pg = document.createElement('div');
+        pg.className = 'piece-grid';
+        pg.style.gridTemplateColumns = `repeat(${shape[0].length}, 14px)`;
+        for (let r = 0; r < shape.length; r++) {
+          for (let c = 0; c < shape[0].length; c++) {
+            const pc = document.createElement('div');
+            pc.className = 'p-cell' + (shape[r][c] ? (idx === selectedIdx ? ' selected-on' : ' on') : '');
+            pg.appendChild(pc);
+          }
+        }
+        card.appendChild(pg);
+        trayEl.appendChild(card);
+      });
+    }
+
+    function reset() {
+      grid = Array.from({length: SIZE}, () => Array(SIZE).fill(0));
+      score = 0;
+      scoreEl.textContent = '0';
+      hintEl.textContent = 'اختر قطعة من الأسفل ثم اضغط على اللوحة لوضعها وإكمال صف أو عمود.';
+      hintEl.style.color = '#94a3b8';
+      refillTray();
+      render();
+    }
+
+    document.getElementById('reset-btn').addEventListener('click', reset);
+    reset();
+  </script>
+</body>
+</html>
